@@ -32,12 +32,22 @@ class Command(BaseCommand):
             investor=login('investor1@agrivest.test'); buyer=login('buyer1@agrivest.test')
             land=expect(send(farmer,'POST','farmlands',{'location':'Temporary test land','area':'1.250'}),201,'Create land')['farmland']
             data={'land_id':land['id'],'title':'Temporary API Project','description':'Temporary automated API verification','funding_target':'1000.00','projected_profit':'100.00','start_date':str(date.today()),'end_date':str(date.today()+timedelta(days=60)), 'resources':[{'resource_type':'Seeds','quantity':'2.000','estimated_cost':'300.00'}]}
+            data['images'] = [{'image_url': 'https://drive.google.com/file/d/DemoPhoto1/view', 'caption': 'Test field'}]
             expect(send(investor,'POST','projects',data),403,'Investor cannot create project')
             expect(send(other_farmer,'POST','projects',data),404,'Another farmer cannot use land')
             p=expect(send(farmer,'POST','projects',data),201,'Create project')['project']; pid=p['id']
+            image = {'image_url': 'https://drive.google.com/file/d/DemoPhoto2/view', 'caption': 'Second test photo'}
+            expect(send(other_farmer,'POST',f'projects/{pid}/images',image),404,'Other farmer cannot add image')
+            expect(send(investor,'POST',f'projects/{pid}/images',image),403,'Investor cannot add image')
+            expect(send(farmer,'POST',f'projects/{pid}/images',{'image_url':'javascript:alert(1)'}),400,'Invalid image URL')
+            result = expect(send(farmer,'POST',f'projects/{pid}/images',image),201,'Add project image')
+            if result['image']['image_no'] != 2: raise CommandError('Image number mismatch')
+            expect(send(farmer,'POST',f'projects/{pid}/images',image),200,'Idempotent image link')
             expect(send(farmer,'POST',f'projects/{pid}/resources',{'resource_type':'Fertilizer','quantity':1,'estimated_cost':20}),201,'Add resource')
             detail=expect(send(investor,'GET',f'projects/{pid}'),200,'Project detail')['project']
             if len(detail['resources'])!=2: raise CommandError('Resource count mismatch')
+            if len(detail['images'])!=2 or detail['cover_image']!=data['images'][0]['image_url']: raise CommandError('Image count or cover mismatch')
+            self.stdout.write('PASS: project images, cover, duplicate link and ownership checks')
             expect(send(other_farmer,'PATCH',f'projects/{pid}',{'title':'Not authorized'}),404,'Owner-only edits')
             expect(send(farmer,'PATCH',f'projects/{pid}',{'title':'Temporary renamed project'}),200,'Edit project')
             result=expect(investor[0].get('/api/projects/?q=Temporary+renamed'),200,'Project discovery')

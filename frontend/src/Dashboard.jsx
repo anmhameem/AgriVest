@@ -358,10 +358,12 @@ function ProjectCard({
 }) {
   const progress = Math.min(100, 100 * Number(p.funded_amount) / Number(p.funding_target || 1));
   const [badImage, setBad] = useState(false);
+  useEffect(() => setBad(false), [p.cover_image]);
   return <article className="project-card">
     <div className={`project-cover ${p.title.toLowerCase().includes('rice') ? 'rice' : p.title.toLowerCase().includes('potato') ? 'potato' : ''}`}>
       {p.cover_image && !badImage ? <img
-        src={p.cover_image}
+        src={projectImageSource(p.cover_image)}
+        referrerPolicy="no-referrer"
         alt={p.title}
         onError={() => setBad(true)}
       /> : <div className="cover-icon">
@@ -617,12 +619,18 @@ function Projects({
         decimalField('funding_target', 'Funding target (BDT)'),
         decimalField('projected_profit', 'Projected profit (BDT)'),
         dayField('start_date', 'Start date'),
-        dayField('end_date', 'End date')
+        dayField('end_date', 'End date'),
+        field('image_url', 'Image URL or Google Drive link (optional)', 'url', { optional: true }),
+        field('image_caption', 'Image caption (optional)', 'text', { optional: true })
       ],
       submit: async v => {
+        const { image_url, image_caption, ...project } = v;
         let r = await api('projects/', {
           method: 'POST',
-          body: v
+          body: {
+            ...project,
+            images: image_url ? [{ image_url, caption: image_caption }] : []
+          }
         });
         setSelected(r.project.id);
       }
@@ -633,6 +641,20 @@ function Projects({
       title: 'Add resource request',
       fields: [field('resource_type', 'Resource'), decimalField('quantity', 'Quantity', '', '0.001'), decimalField('estimated_cost', 'Estimated cost (BDT)')],
       submit: v => api(`projects/${id}/resources/`, {
+        method: 'POST',
+        body: v
+      })
+    });
+  }
+  function addImage(id) {
+    modal({
+      title: 'Add project image',
+      description: 'Paste a direct image URL or a Google Drive file link. In Drive, set General access to Anyone with the link (Viewer).',
+      fields: [
+        field('image_url', 'Image URL or Google Drive link', 'url'),
+        field('caption', 'Caption (optional)', 'text', { optional: true })
+      ],
+      submit: v => api(`projects/${id}/images/`, {
         method: 'POST',
         body: v
       })
@@ -751,6 +773,16 @@ function Projects({
               ><MessageSquare size={15} />Message farmer</Action>
             </>}
           </div>
+        </Panel>
+        <Panel
+          title="Project images"
+          action={farmer && p.farmer_id === user.id && p.status !== 'Completed' ? <Action
+            onClick={() => addImage(p.id)}
+          ><Plus size={16} /> Add image</Action> : null}
+        >
+          {p.images?.length ? <div className="project-image-grid">
+            {p.images.map(photo => <ProjectPhoto key={photo.image_no} photo={photo} />)}
+          </div> : <Empty text="No project images yet." />}
         </Panel>
         <Panel
           title="Resource requests"
@@ -1749,4 +1781,50 @@ export default function Dashboard({
       <X size={17} />
     </button>
   </div>}</div>;
+}
+
+// Drive sharing URLs point to a viewer, so use its public thumbnail for display.
+// Keep the original URL in the database.
+function projectImageSource(url) {
+  try {
+    const link = new URL(url);
+    if (link.hostname === 'drive.google.com') {
+      const file = link.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]+)/);
+      const id = file?.[1] || link.searchParams.get('id');
+      if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
+        const preview = new URL('https://drive.google.com/thumbnail');
+        preview.searchParams.set('id', id);
+        preview.searchParams.set('sz', 'w1200');
+        const resourceKey = link.searchParams.get('resourcekey');
+        if (resourceKey) preview.searchParams.set('resourcekey', resourceKey);
+        return preview.href;
+      }
+    }
+  } catch {
+    // Relative URLs can be used by existing project records.
+  }
+  return url;
+}
+
+function ProjectPhoto({ photo }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [photo.image_url]);
+  return <figure className="project-photo">
+    {failed ? <div className="project-photo-fallback">
+      <Image size={24} />
+      <span>Image unavailable. Check sharing permissions or the link.</span>
+    </div> : <img
+      src={projectImageSource(photo.image_url)}
+      alt={photo.caption || 'Project photo'}
+      referrerPolicy="no-referrer"
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />}
+    <figcaption>
+      {photo.caption || 'Project photo'}
+      <a href={photo.image_url} target="_blank" rel="noopener noreferrer">
+        Open image <ArrowUpRight size={14} />
+      </a>
+    </figcaption>
+  </figure>;
 }

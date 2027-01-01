@@ -36,4 +36,5 @@ urlpatterns = [
     path('orders/', market_api.orders),
     path('orders/<int:order_id>/', market_api.order_detail),
     path('orders/<int:order_id>/decision/', market_api.order_decision),
+    path('projects/<int:project_id>/images/', projects_api.project_image),
 ]
